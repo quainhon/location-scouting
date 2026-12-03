@@ -65,3 +65,36 @@ test('video chunks and spot metadata survive reopening, edits and archive; delet
   assert.deepEqual((await store.videos.get(id)).bytes,bytes);
  }finally{store?.close();rmSync(folder,{recursive:true,force:true});}
 });
+
+test('tour days and itinerary activities persist across reopening and validate constraints', () => {
+ const folder=mkdtempSync(join(testRoot,'scout-itinerary-test-'));let store;
+ try {
+  const filename=join(folder,'itinerary.sqlite');store=openStore(filename);
+  let state=fixture();
+  state.tours[0].days=[{id:'day-1',tour_id:state.tours[0].id,day_order:1,title:'Day 1'}];
+  state.tours[0].activities=[
+   {id:'act-1',tour_day_id:'day-1',activity_type:'stay',title:'Base camp',start_time:'06:00',duration_minutes:30,sequence:1,notes:'Check gear'},
+   {id:'act-2',tour_day_id:'day-1',activity_type:'location',title:'Spot 1',location_id:state.locations[0].id,start_time:'06:30',duration_minutes:60,sequence:2},
+  ];
+  state=store.write(state);store.close();store=openStore(filename);
+  const reopened=store.read();
+  assert.equal(reopened.tours[0].days.length,1);
+  assert.equal(reopened.tours[0].activities.length,2);
+  assert.equal(reopened.tours[0].activities[0].notes,'Check gear');
+  assert.equal(reopened.tours[0].activities[1].location_id,state.locations[0].id);
+
+  const invalidType=structuredClone(reopened);
+  invalidType.tours[0].activities[0].activity_type='invalid';
+  assert.throws(()=>store.write(invalidType),/Hoạt động/);
+
+  const invalidTime=structuredClone(reopened);
+  invalidTime.tours[0].activities[0].start_time='25:99';
+  assert.throws(()=>store.write(invalidTime),/Giờ bắt đầu/);
+
+  // Removing itinerary activities leaves ScoutLocation and TourStop intact
+  reopened.tours[0].activities=[];
+  const afterRemove=store.write(reopened);
+  assert.equal(afterRemove.locations.length,1);
+  assert.equal(afterRemove.tours[0].stops.length,1);
+ }finally{store?.close();rmSync(folder,{recursive:true,force:true});}
+});

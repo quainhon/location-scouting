@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Compass, Map as MapIcon, Plus, X, Search, Archive, MapPin, Clock, Hourglass, Car, FileText, Star, Copy, ExternalLink, Pencil, LocateFixed, ChevronLeft, ChevronRight, ArrowUp, ArrowDown, GripVertical, FolderOpen, Check, Download, Route, Camera, ListChecks, History, LoaderCircle, Trash2, LayoutGrid, List, Eye, EyeOff } from 'lucide-react';
-import type { ScoutLocation, Tour } from './types/scout';
+import type { ItineraryActivity, ScoutLocation, Tour } from './types/scout';
 import { addStopToTour, removeStopFromTour, moveStop, reorderTourStops, hydrateTourStops, populateTour } from './utils/invariants';
+import { getItineraryDayMapStops, getTourDays } from './utils/itinerary';
 import { ScoutMap } from './components/ScoutMap';
 import { DesktopRouteMap } from './components/DesktopRouteMap';
 import { TourBuilder } from './components/MobileTours';
+import { ActivityScheduleSection, AddActivityForm, NonLocationActivityDetail, TourItineraryPanel } from './components/TourItinerary';
+import { ItineraryPreviewModal } from './components/ItineraryPreviewModal';
 
 import { PHOTO_PATH } from '../shared/photos.mjs';
 import { MobileScout } from './components/MobileScout';
@@ -61,6 +64,12 @@ export function Workspace() {
     }
   }, [libraryLayout]);
   const [routeVisible, setRouteVisible] = useState(true);
+  const [sidebarTab, setSidebarTab] = useState<'stops' | 'itinerary'>('stops');
+  const [selectedDayId, setSelectedDayId] = useState('');
+  const [selectedActivityId, setSelectedActivityId] = useState('');
+  const [autoAdjustTime, setAutoAdjustTime] = useState(true);
+  const [addActivityOpen, setAddActivityOpen] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
   const [edit, setEdit] = useState<ScoutLocation | 'new' | null>(null);
   const [draftPoint, setDraftPoint] = useState<{ lat: number; lng: number } | null>(null);
   const [tourEditor, setTourEditor] = useState(false);
@@ -87,6 +96,17 @@ export function Workspace() {
   const selected = data?.locations.find(l => l.id === selectedId);
   const stops = tour && data ? hydrateTourStops(tour, data.locations) : [];
   const selectedStop = stops.find(s => s.location_id === selectedId);
+  const tourDays = tour ? getTourDays(tour) : [];
+  const activeDayId = tourDays.some(d => d.id === selectedDayId) ? selectedDayId : (tourDays[0]?.id || 'virtual-day-1');
+  const selectedActivity = tour && sidebarTab === 'itinerary'
+    ? (tour.activities || []).find(a => a.id === selectedActivityId && a.tour_day_id === activeDayId)
+    : undefined;
+  const itineraryMapData = tour && data && sidebarTab === 'itinerary'
+    ? getItineraryDayMapStops(tour, activeDayId, data.locations)
+    : null;
+  const mapStops = itineraryMapData ? itineraryMapData.stops : stops;
+  const mapSelectedId = sidebarTab === 'itinerary' ? (selectedActivity?.location_id || '') : selectedId;
+  const hasDetailSelection = Boolean(selected || selectedActivity);
   const photos = selected?.photos || [];
   const selectedImpression = selected ? impressions.find(i => selected.tags.includes(`scout:rating:${i.value}`)) : undefined;
   const todayCount = data?.locations.filter(l => l.status === 'active' && isToday(l.created_at)).length || 0;
@@ -105,9 +125,31 @@ export function Workspace() {
   useEffect(() => { setPhotoIndex(0); setTab('Details'); setCheckLabel(''); }, [selectedId]);
   useEffect(() => { if (!message) return; const timer = setTimeout(() => setMessage(''), 3500); return () => clearTimeout(timer); }, [message]);
   function chooseTour(id: string) {
-    setActiveId(id); setSelectedId(''); setDesktopRouteOpen(false); setRouteVisible(true); setMobileHome(false); setMobileStops(false); setMobileDetails(false); setFitSignal(n => n + 1);
+    setActiveId(id); setSelectedId(''); setSelectedDayId(''); setSelectedActivityId(''); setAddActivityOpen(false); setPreviewOpen(false); setDesktopRouteOpen(false); setRouteVisible(true); setMobileHome(false); setMobileStops(false); setMobileDetails(false); setFitSignal(n => n + 1);
   }
-  function selectSpot(id: string) { setSelectedId(id); setMobileStops(false); setMobileDetails(false); }
+  function selectSpot(id: string) { setSelectedActivityId(''); setSelectedId(id); setMobileStops(false); setMobileDetails(false); }
+  function handleMapSelect(locationId: string) {
+    if (sidebarTab === 'itinerary' && itineraryMapData) {
+      const matches = itineraryMapData.activityByLocationId.get(locationId);
+      if (matches && matches.length > 0) {
+        const currentIndex = matches.findIndex(a => a.id === selectedActivityId);
+        const nextAct = currentIndex >= 0 && matches.length > 1 ? matches[(currentIndex + 1) % matches.length] : matches[0];
+        setSelectedActivityId(nextAct.id);
+        setSelectedId(locationId);
+        setMobileStops(false);
+        setMobileDetails(false);
+        return;
+      }
+      setSelectedActivityId('');
+    }
+    selectSpot(locationId);
+  }
+  function selectItineraryActivity(act: ItineraryActivity) {
+    setSelectedActivityId(act.id);
+    setSelectedId(act.location_id || '');
+    setMobileStops(false);
+    setMobileDetails(false);
+  }
   function openLibrary(view: 'all' | 'today' | 'review' = 'all', target: 'active' | 'archived' = 'active') { setLibraryView(target === 'archived' ? 'all' : view); setLibraryQuery(''); setLibrary(target); }
   function browseSpots() { setError(''); setLibrary(null); setBuilderOpen(true); }
   async function createSelectedTour(title: string, ids: string[]) {
@@ -238,18 +280,39 @@ export function Workspace() {
     </header>
     {error && <div className="error-banner" role="alert">{error}<button onClick={() => void load()} disabled={busy}>Tải lại dữ liệu</button><button className="icon-button" onClick={() => setError('')} aria-label="Đóng thông báo"><X size={16} /></button></div>}
     {isMobile && <MobileScout locations={data?.locations || []} tours={data?.tours || []} activeTourId={tour?.id || ''} ready={!!data} busy={busy} error={error} onChooseTour={chooseTour} onCreateTour={createSelectedTour} onUpdateTour={async (next, locationId, action) => (await updateTour(next, locationId, action)) ?? false} onDelete={deleteLocation} onDeleteTour={deleteTour} onEdit={setEdit} onUpdate={updateLocation} onCreate={createLocation} />}
-    {!isMobile && <main className={`workspace ${selected ? 'spot-open' : 'spot-closed'}`}>
-      <aside className="sidebar"><div className="sidebar-heading"><h2>Điểm dừng <span>({stops.length})</span></h2><button className="mobile-only icon-button" aria-label="Thu gọn danh sách điểm" onClick={() => setMobileStops(false)}><X size={19} /></button></div>
-        <div className="stops-scroll">{!data ? <Empty icon={<LoaderCircle className="spin" />} title={error ? 'Chưa kết nối' : 'Đang mở workspace'}>Dữ liệu được đọc từ database trên máy.</Empty> : stops.length === 0 ? <Empty icon={<MapPin />} title={tour ? 'Chưa có điểm' : 'Chưa có lộ trình'}>{tour ? 'Thêm spot trên bản đồ để bắt đầu.' : 'Tạo lộ trình để bắt đầu.'}</Empty> : stops.map((s, i) => <div key={s.id} draggable={!busy} onDragStart={() => { draggedStop.current = s.id; }} onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); if (!tour || busy || !draggedStop.current || draggedStop.current === s.id) return; const ids = tour.stops.map(item => item.id).filter(id => id !== draggedStop.current); ids.splice(ids.indexOf(s.id), 0, draggedStop.current); void updateTour(reorderTourStops(tour, ids)); draggedStop.current = ''; }} onDragEnd={() => { draggedStop.current = ''; }} className={`stop-card ${selectedId === s.location_id ? 'selected' : ''}`}>
-          <GripVertical size={15} className="grip" /><button className="stop-select" onClick={() => selectSpot(s.location_id)}><span className="number">{s.stop_order}</span><Photo url={s.location.photos?.[0]?.url} name={s.location.name} className="stop-photo" /><span className="stop-text"><strong>{s.location.name}</strong><span className="status-line"><i className={`dot ${s.location.scouting_status || 'not_scouted'}`} />{s.location.status === 'archived' ? 'Archived' : statusLabels[s.location.scouting_status || 'not_scouted']}</span></span></button>
-          <div className="stop-order"><button title="Di chuyển lên" aria-label={`Di chuyển ${s.location.name} lên`} disabled={i === 0 || busy} onClick={() => tour && void updateTour(moveStop(tour, s.id, 'up'))}><ArrowUp size={14} /></button><button title="Di chuyển xuống" aria-label={`Di chuyển ${s.location.name} xuống`} disabled={i === stops.length - 1 || busy} onClick={() => tour && void updateTour(moveStop(tour, s.id, 'down'))}><ArrowDown size={14} /></button></div>
-        </div>)}
-        {!tour && <button className="add-stop" disabled={!data || busy} onClick={() => setTourEditor(true)}><Plus size={18} />Tạo lộ trình</button>}
-        {tour && stops.length > 0 && <div className="tour-summary"><span>{stops.length} điểm dừng</span><span><Clock size={13} /> {stops.reduce((sum, s) => sum + s.planned_duration_minutes, 0)} phút tại điểm</span></div>}
+    {!isMobile && <main className={`workspace ${hasDetailSelection ? 'spot-open' : 'spot-closed'}`}>
+      <aside className="sidebar">
+        <div className="sidebar-tabs" role="tablist" aria-label="Chế độ thanh bên">
+          <button type="button" role="tab" aria-selected={sidebarTab === 'stops'} className={sidebarTab === 'stops' ? 'active' : ''} onClick={() => { setSidebarTab('stops'); setSelectedActivityId(''); setFitSignal(n => n + 1); }}>Tour Stops <span>({stops.length})</span></button>
+          <button type="button" role="tab" aria-selected={sidebarTab === 'itinerary'} className={sidebarTab === 'itinerary' ? 'active' : ''} onClick={() => { setSidebarTab('itinerary'); setFitSignal(n => n + 1); }}>Itinerary</button>
         </div>
+        {sidebarTab === 'itinerary' && tour ? (
+          <TourItineraryPanel
+            tour={tour}
+            locations={data?.locations || []}
+            activeDayId={activeDayId}
+            selectedActivityId={selectedActivityId}
+            autoAdjust={autoAdjustTime}
+            busy={busy}
+            onSelectDay={dayId => { setSelectedDayId(dayId); setSelectedActivityId(''); setFitSignal(n => n + 1); }}
+            onSelectActivity={selectItineraryActivity}
+            onToggleAutoAdjust={() => setAutoAdjustTime(v => !v)}
+            onUpdateTour={next => updateTour(next)}
+            onOpenAdd={() => setAddActivityOpen(true)}
+            onOpenPreview={() => setPreviewOpen(true)}
+          />
+        ) : (
+          <div className="stops-scroll">{!data ? <Empty icon={<LoaderCircle className="spin" />} title={error ? 'Chưa kết nối' : 'Đang mở workspace'}>Dữ liệu được đọc từ database trên máy.</Empty> : stops.length === 0 ? <Empty icon={<MapPin />} title={tour ? 'Chưa có điểm' : 'Chưa có lộ trình'}>{tour ? 'Thêm spot trên bản đồ để bắt đầu.' : 'Tạo lộ trình để bắt đầu.'}</Empty> : stops.map((s, i) => <div key={s.id} draggable={!busy} onDragStart={() => { draggedStop.current = s.id; }} onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); if (!tour || busy || !draggedStop.current || draggedStop.current === s.id) return; const ids = tour.stops.map(item => item.id).filter(id => id !== draggedStop.current); ids.splice(ids.indexOf(s.id), 0, draggedStop.current); void updateTour(reorderTourStops(tour, ids)); draggedStop.current = ''; }} onDragEnd={() => { draggedStop.current = ''; }} className={`stop-card ${selectedId === s.location_id ? 'selected' : ''}`}>
+            <GripVertical size={15} className="grip" /><button className="stop-select" onClick={() => selectSpot(s.location_id)}><span className="number">{s.stop_order}</span><Photo url={s.location.photos?.[0]?.url} name={s.location.name} className="stop-photo" /><span className="stop-text"><strong>{s.location.name}</strong><span className="status-line"><i className={`dot ${s.location.scouting_status || 'not_scouted'}`} />{s.location.status === 'archived' ? 'Archived' : statusLabels[s.location.scouting_status || 'not_scouted']}</span></span></button>
+            <div className="stop-order"><button title="Di chuyển lên" aria-label={`Di chuyển ${s.location.name} lên`} disabled={i === 0 || busy} onClick={() => tour && void updateTour(moveStop(tour, s.id, 'up'))}><ArrowUp size={14} /></button><button title="Di chuyển xuống" aria-label={`Di chuyển ${s.location.name} xuống`} disabled={i === stops.length - 1 || busy} onClick={() => tour && void updateTour(moveStop(tour, s.id, 'down'))}><ArrowDown size={14} /></button></div>
+          </div>)}
+          {!tour && <button className="add-stop" disabled={!data || busy} onClick={() => setTourEditor(true)}><Plus size={18} />Tạo lộ trình</button>}
+          {tour && stops.length > 0 && <div className="tour-summary"><span>{stops.length} điểm dừng</span><span><Clock size={13} /> {stops.reduce((sum, s) => sum + s.planned_duration_minutes, 0)} phút tại điểm</span></div>}
+          </div>
+        )}
         <div className="library-nav"><button onClick={() => openLibrary('all')}><span className="nav-icon"><MapIcon /></span>Thư viện<span className="count">{data?.locations.filter(l => l.status === 'active').length || 0}</span></button><button onClick={() => openLibrary('all', 'archived')}><span className="nav-icon"><Archive /></span>Lưu trữ<span className="count">{data?.locations.filter(l => l.status === 'archived').length || 0}</span></button></div>
       </aside>
-      <section className="map-area" aria-label="Bản đồ địa điểm">{(!isMobile || !mobileHome) && <ScoutMap locations={data?.locations || []} stops={stops} selectedId={selectedId} onSelect={selectSpot} onCreateDraft={point => { if (!data || busy || edit) return; openNewLocation(point); }} draftPoint={draftPoint} fitSignal={fitSignal} showRoute={routeVisible} />}
+      <section className="map-area" aria-label="Bản đồ địa điểm">{(!isMobile || !mobileHome) && <ScoutMap locations={data?.locations || []} stops={mapStops} selectedId={mapSelectedId} onSelect={handleMapSelect} onCreateDraft={point => { if (!data || busy || edit) return; openNewLocation(point); }} draftPoint={draftPoint} fitSignal={fitSignal} showRoute={routeVisible} />}
         <div className="map-search"><Search size={20} /><input aria-label="Tìm địa điểm đã lưu" placeholder="Tìm spot…" value={query} onChange={e => setQuery(e.target.value)} />{query && <button className="icon-button" aria-label="Xóa tìm kiếm" onClick={() => setQuery('')}><X size={15} /></button>}
           {query && <div className="search-results">{data?.locations.filter(l => l.status === 'active' && `${l.name} ${l.region} ${l.scouting_notes}`.toLocaleLowerCase('vi').includes(query.toLocaleLowerCase('vi'))).map(l => <button key={l.id} onClick={() => { selectSpot(l.id); setQuery(''); }}><MapPin size={16} /><span>{l.name}<small>{l.region}</small></span></button>)}{!data?.locations.some(l => l.status === 'active' && `${l.name} ${l.region} ${l.scouting_notes}`.toLocaleLowerCase('vi').includes(query.toLocaleLowerCase('vi'))) && <p>Chưa có địa điểm phù hợp trong thư viện.</p>}</div>}
         </div>
@@ -260,11 +323,31 @@ export function Workspace() {
           {selected && !mobileDetails && !mobileStops && <div className="mobile-spot-peek"><span className="number">{selectedStop?.stop_order || <MapPin size={15} />}</span><strong>{selected.name}</strong><button onClick={() => setMobileDetails(true)}>Chi tiết</button><button className="icon-button" aria-label="Bỏ chọn spot" onClick={() => setSelectedId('')}><X size={17} /></button></div>}
         </>}
       </section>
-      <aside className={`detail-panel ${selected ? 'has-selection' : ''}`}>
-        {!selected ? <div className="detail-empty"><div className="detail-kicker">YOUR NEXT LOCATION</div><div className="empty-illustration"><MapIcon size={78} strokeWidth={1} /><span><MapPin size={30} /></span></div><h2>Mỗi địa điểm,<br />một câu chuyện.</h2><p>Chọn một pin trên bản đồ hoặc thêm địa điểm để lưu ảnh, ghi chú và kế hoạch khảo sát.</p><button className="primary" onClick={() => openNewLocation()} disabled={!data || busy}><Plus size={18} />Thêm địa điểm</button><div className="empty-foot"><LocateFixed size={15} />Thông tin thật. Lộ trình của bạn.</div></div> : <>
-          <div className="detail-heading"><span className="number">{selectedStop?.stop_order || <MapPin size={16} />}</span><h2>{selected.name}</h2><button className="icon-button" aria-label="Đóng chi tiết" onClick={() => { setSelectedId(''); setMobileDetails(false); }}><X size={21} /></button></div>
+      <aside className={`detail-panel ${hasDetailSelection ? 'has-selection' : ''}`}>
+        {tour && selectedActivity && !selected ? (
+          <NonLocationActivityDetail
+            tour={tour}
+            activity={selectedActivity}
+            autoAdjust={autoAdjustTime}
+            busy={busy}
+            onClose={() => { setSelectedActivityId(''); setMobileDetails(false); }}
+            onUpdateTour={next => updateTour(next)}
+          />
+        ) : !selected ? <div className="detail-empty"><div className="detail-kicker">YOUR NEXT LOCATION</div><div className="empty-illustration"><MapIcon size={78} strokeWidth={1} /><span><MapPin size={30} /></span></div><h2>Mỗi địa điểm,<br />một câu chuyện.</h2><p>Chọn một pin trên bản đồ hoặc thêm địa điểm để lưu ảnh, ghi chú và kế hoạch khảo sát.</p><button className="primary" onClick={() => openNewLocation()} disabled={!data || busy}><Plus size={18} />Thêm địa điểm</button><div className="empty-foot"><LocateFixed size={15} />Thông tin thật. Lộ trình của bạn.</div></div> : <>
+          <div className="detail-heading"><span className="number">{selectedStop?.stop_order || <MapPin size={16} />}</span><h2>{selected.name}</h2><button className="icon-button" aria-label="Đóng chi tiết" onClick={() => { setSelectedId(''); setSelectedActivityId(''); setMobileDetails(false); }}><X size={21} /></button></div>
           <div className="detail-toolbar"><label className="status-control"><i className={`dot ${selected.scouting_status || 'not_scouted'}`} /><select aria-label="Trạng thái khảo sát" disabled={busy} value={selected.scouting_status || 'not_scouted'} onChange={e => void updateLocation({ ...selected, scouting_status: e.target.value as ScoutLocation['scouting_status'] }, `Trạng thái: ${statusLabels[e.target.value as keyof typeof statusLabels]}`)}>{Object.entries(statusLabels).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label><a className="button subtle" href={`https://www.google.com/maps/search/?api=1&query=${selected.coordinates.lat},${selected.coordinates.lng}`} target="_blank" rel="noreferrer"><ExternalLink size={16} />Open in Maps</a></div>
-          <div className="detail-scroll"><div className="gallery"><Photo url={photos[Math.min(photoIndex, photos.length - 1)]?.url} name={selected.name} className="hero-photo" />{photos.length > 1 && <><button className="gallery-prev" aria-label="Ảnh trước" onClick={() => setPhotoIndex(i => (i - 1 + photos.length) % photos.length)}><ChevronLeft /></button><button className="gallery-next" aria-label="Ảnh tiếp theo" onClick={() => setPhotoIndex(i => (i + 1) % photos.length)}><ChevronRight /></button></>}{photos.length > 0 && <span className="photo-count">{Math.min(photoIndex + 1, photos.length)} / {photos.length}</span>}</div>
+          <div className="detail-scroll">
+          {tour && selectedActivity && (
+            <ActivityScheduleSection
+              tour={tour}
+              activity={selectedActivity}
+              autoAdjust={autoAdjustTime}
+              busy={busy}
+              onUpdateTour={next => updateTour(next)}
+              onAfterRemove={() => setSelectedActivityId('')}
+            />
+          )}
+          <div className="gallery"><Photo url={photos[Math.min(photoIndex, photos.length - 1)]?.url} name={selected.name} className="hero-photo" />{photos.length > 1 && <><button className="gallery-prev" aria-label="Ảnh trước" onClick={() => setPhotoIndex(i => (i - 1 + photos.length) % photos.length)}><ChevronLeft /></button><button className="gallery-next" aria-label="Ảnh tiếp theo" onClick={() => setPhotoIndex(i => (i + 1) % photos.length)}><ChevronRight /></button></>}{photos.length > 0 && <span className="photo-count">{Math.min(photoIndex + 1, photos.length)} / {photos.length}</span>}</div>
           <div className="thumbnails">{photos.map((p, i) => <button key={p.id} className={i === photoIndex ? 'active' : ''} onClick={() => setPhotoIndex(i)} aria-label={`Xem ảnh ${i + 1}`}><Photo url={p.url} name={`Ảnh ${i + 1}`} /></button>)}<button className="add-photo" aria-label="Thêm ảnh" onClick={() => setEdit(selected)} disabled={busy}><Plus size={22} /></button></div>
           <AddLocationPhotos key={selected.id + '-photos'} existingCount={selected.photos?.length || 0} busy={busy} onBusyChange={setMediaBusy} onSave={newPhotos => updateLocation({ ...selected, photos: [...(selected.photos || []).filter(p => !newPhotos.some(n => n.id === p.id)), ...newPhotos] }, `Thêm ${newPhotos.length} ảnh khảo sát`)} />
           <VideoGallery videos={selected.videos || []} /><AddLocationVideos key={selected.id} existingCount={selected.videos?.length || 0} busy={busy} onBusyChange={setMediaBusy} onSave={videos => updateLocation({ ...selected, videos: [...(selected.videos || []).filter(v => !videos.some(n => n.id === v.id)), ...videos] }, 'Thêm video khảo sát')} />
@@ -293,5 +376,28 @@ export function Workspace() {
       {edit !== 'new' && selectedStop && <p className="helper">Thời lượng dừng hiện tại: {selectedStop.planned_duration_minutes} phút. <button type="button" onClick={() => { setEdit(null); setTab('Details'); setDurationEditor(true); }}>Sửa thời lượng</button></p>}
       {error && <p className="form-error" role="alert">{error}</p>}<div className="form-actions"><button type="button" onClick={closeEditor}>Hủy</button><button className="primary" disabled={busy}><Check size={16} />Lưu địa điểm</button></div></form></Modal>}
     {durationEditor && tour && selectedStop && <Modal title="Thời lượng điểm dừng" onClose={() => setDurationEditor(false)}><form className="editor-form" onSubmit={e => { e.preventDefault(); const minutes = Number(new FormData(e.currentTarget).get('minutes')); void updateTour({ ...tour, updated_at: now(), stops: tour.stops.map(s => s.id === selectedStop.id ? { ...s, planned_duration_minutes: minutes } : s) }).then(ok => ok && setDurationEditor(false)); }}><label>Thời lượng (phút)<input autoFocus name="minutes" type="number" min="0" step="1" required defaultValue={selectedStop.planned_duration_minutes} /></label><button className="primary" disabled={busy}>Lưu thời lượng</button></form></Modal>}
+    {addActivityOpen && tour && (
+      <Modal title="Thêm hoạt động vào lịch trình" onClose={() => setAddActivityOpen(false)}>
+        <AddActivityForm
+          tour={tour}
+          dayId={activeDayId}
+          locations={data?.locations || []}
+          busy={busy}
+          onCancel={() => setAddActivityOpen(false)}
+          onSave={async (nextTour, createdId) => {
+            const ok = await updateTour(nextTour);
+            if (ok !== false) {
+              const createdDay = nextTour.activities?.find(a => a.id === createdId)?.tour_day_id;
+              if (createdDay) setSelectedDayId(createdDay);
+              setSelectedActivityId(createdId);
+              const createdAct = nextTour.activities?.find(a => a.id === createdId);
+              setSelectedId(createdAct?.location_id || '');
+              setAddActivityOpen(false);
+            }
+          }}
+        />
+      </Modal>
+    )}
+    {previewOpen && tour && <ItineraryPreviewModal tour={tour} onClose={() => setPreviewOpen(false)} />}
   </div>;
 }

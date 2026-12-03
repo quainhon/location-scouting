@@ -131,7 +131,11 @@ export function ScoutMap({ locations, stops, selectedId, onSelect, onCreateDraft
     if (!map.current) return;
     const group = L.layerGroup().addTo(map.current);
     locations.filter(l => l.status === 'active' || stops.some(s => s.location_id === l.id)).forEach(l => {
-      const stop = stops.find(s => s.location_id === l.id);
+      const matchedStops = stops.filter(s => s.location_id === l.id);
+      const stop = matchedStops[0];
+      const stopLabel = matchedStops.length > 1
+        ? matchedStops.map(s => s.stop_order).join('·')
+        : String(stop?.stop_order || '•');
       const pending = pendingIds?.has(l.id) || false;
       const photoUrl = showThumbnails && stop ? l.photos?.[0]?.url : undefined;
       const markerBody = document.createElement('span');
@@ -141,11 +145,11 @@ export function ScoutMap({ locations, stops, selectedId, onSelect, onCreateDraft
         image.src = photoUrl; image.alt = ''; image.loading = 'lazy'; image.referrerPolicy = 'no-referrer';
         markerBody.appendChild(image);
         const order = document.createElement('span');
-        order.className = 'pin-order'; order.textContent = String(stop?.stop_order || '');
+        order.className = 'pin-order'; order.textContent = matchedStops.length > 1 ? stopLabel : String(stop?.stop_order || '');
         markerBody.appendChild(order);
       } else {
         const order = document.createElement('span');
-        order.textContent = String(stop?.stop_order || '•');
+        order.textContent = stopLabel;
         markerBody.appendChild(order);
       }
       const icon = L.divIcon({ className: 'map-marker', html: markerBody, iconSize: photoUrl ? [44, 52] : [38, 48], iconAnchor: photoUrl ? [22, 46] : [19, 46] });

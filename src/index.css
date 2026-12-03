@@ -90,3 +90,100 @@
 .route-visibility-toggle.active{background:#eaf2ff;border-color:#c7d8ee;color:#133757}
 @media(max-width:1360px){.route-visibility-toggle span{display:none}}
 @media(max-width:650px){.tour-switch{min-width:0}.library-row{flex-wrap:wrap}.library-row-actions{width:100%;justify-content:flex-end}}
+
+/* Phase 2: Tour Itinerary Planner (warm cream & Quài Nhơn green accents) */
+.sidebar-tabs{display:flex;gap:4px;padding:12px 16px 10px;border-bottom:1px solid #eef1ea;background:#fffdf8}
+.sidebar-tabs button{flex:1;min-height:36px;padding:6px 10px;border-radius:8px;border:1px solid transparent;background:transparent;color:#5a695c;font-size:13px;font-weight:500}
+.sidebar-tabs button span{font-size:12px;opacity:.8}
+.sidebar-tabs button.active{background:#e7eddf;border-color:#c6d4ba;color:#294f3c;font-weight:600}
+
+.itinerary-panel{display:flex;flex-direction:column;flex:1;min-height:0}
+.itinerary-days-bar{display:flex;align-items:center;gap:6px;padding:10px 16px 6px;overflow-x:auto}
+.itinerary-days-bar button{min-height:31px;padding:4px 10px;border-radius:16px;font-size:12px;background:#f8faf6;border:1px solid #e1e6da;color:#4a5b4d;white-space:nowrap}
+.itinerary-days-bar button.active{background:#294f3c;border-color:#294f3c;color:#fffdf6}
+.itinerary-days-bar .day-add-btn{min-width:30px;padding:4px 7px}
+
+.itinerary-controls-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 16px 6px}
+.auto-adjust-toggle{min-height:28px;padding:4px 9px;border-radius:14px;font-size:11px;background:#f7f9f5;border:1px solid #dde4d5;color:#556558;gap:5px}
+.auto-adjust-toggle.active{background:#e7eddf;border-color:#7c9670;color:#294f3c}
+.day-manage-actions{display:flex;align-items:center;gap:2px}
+.day-manage-actions .icon-button{min-width:26px;min-height:26px;padding:3px}
+.day-manage-actions .danger-icon:hover{color:#b84142;background:#fff0ed}
+
+.itinerary-day-summary{padding:2px 16px 8px;font-size:11px;font-weight:500;color:#5f6f62;border-bottom:1px solid #eef1ea}
+.itinerary-warnings{margin:6px 16px 2px;padding:6px 9px;border-radius:8px;background:#fff8e8;border:1px solid #f0dfb6;color:#7c5b1f;font-size:11px;display:flex;flex-direction:column;gap:3px}
+.itinerary-warning-item{display:flex;align-items:center;gap:6px}
+.itinerary-warning-item svg{flex-shrink:0}
+
+.itinerary-list{padding-top:8px}
+.itinerary-empty{padding:20px 8px;text-align:center;color:#7a887d;font-size:12px}
+.itinerary-row{display:flex;align-items:center;gap:8px;padding:8px 9px;margin-bottom:5px;border:1px solid #e6ebe0;border-radius:9px;background:#fffdf9}
+.itinerary-row.selected{border-color:#7c9670;background:#f4f8ef;box-shadow:inset 3px 0 #294f3c}
+.itinerary-row.overlap{border-color:#e5a93c;background:#fffaf0}
+.itinerary-time-col{width:46px;flex-shrink:0}
+.itinerary-time-btn{width:100%;min-height:28px;padding:2px 4px;border:0;background:transparent;font-size:12px;font-weight:600;color:#294f3c;justify-content:flex-start}
+.itinerary-time-btn:hover{background:#eef3e7}
+.itinerary-inline-time{width:64px;padding:2px 4px;font-size:11px}
+.itinerary-row-main{display:flex;align-items:center;gap:8px;flex:1;min-width:0;border:0;background:transparent;padding:2px 0;text-align:left;justify-content:flex-start;min-height:32px}
+.itinerary-row-main:hover{background:transparent}
+.itinerary-type-icon{width:26px;height:26px;border-radius:7px;display:inline-flex;align-items:center;justify-content:center;background:#eef3e7;color:#294f3c;flex-shrink:0}
+.itinerary-type-icon.type-travel{background:#eaf2ff;color:#1b5b96}
+.itinerary-type-icon.type-meal{background:#fff3e6;color:#9b5418}
+.itinerary-type-icon.type-experience{background:#eef6f0;color:#294f3c}
+.itinerary-type-icon.type-break{background:#f5f2ec;color:#6c5c46}
+.itinerary-type-icon.type-stay{background:#f1eef9;color:#544088}
+.itinerary-row-text{display:flex;flex-direction:column;min-width:0;gap:1px}
+.itinerary-row-text strong{font-size:13px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.itinerary-row-text small{font-size:11px;color:#738176}
+.itinerary-footer-actions{display:flex;flex-direction:column;gap:8px;margin-top:12px}
+.itinerary-footer-actions .add-stop{margin-top:0}
+.preview-itinerary-btn{width:100%;min-height:38px;font-size:13px;background:#fffdf6;border-color:#d8dfd0;color:#294f3c}
+.preview-itinerary-btn:hover{background:#f2f6ec;border-color:#7c9670}
+
+/* Right Detail Panel: Activity Schedule Section */
+.activity-schedule-box{margin:0 11px 14px;padding:12px;border:1px solid #dfe6d7;border-radius:10px;background:#fbfcf8}
+.activity-schedule-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;font-size:12px;color:#294f3c}
+.activity-type-pill{display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border-radius:12px;background:#e7eddf;color:#294f3c;font-size:11px;font-weight:500}
+.activity-schedule-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0 0 10px}
+.activity-schedule-grid>div{display:flex;flex-direction:column;gap:3px}
+.activity-schedule-grid dt{font-size:10px;color:#708074;text-transform:uppercase;letter-spacing:.4px}
+.activity-schedule-grid dd{margin:0;font-size:12px;display:flex;align-items:center;gap:4px}
+.activity-schedule-grid input,.activity-schedule-grid select{padding:4px 7px;font-size:12px;min-height:29px}
+.activity-schedule-grid input[type=number]{width:66px}
+.activity-notes-block{border-top:1px solid #eaefe3;padding-top:9px;margin-bottom:9px}
+.activity-notes-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;font-size:11px;font-weight:500;color:#556558}
+.activity-notes-form{display:flex;flex-direction:column;gap:7px}
+.activity-notes-form textarea{width:100%;font-size:12px}
+.activity-notes-actions{display:flex;justify-content:flex-end;gap:6px}
+.activity-notes-actions button{min-height:30px;padding:4px 10px;font-size:11px}
+.activity-schedule-actions{display:flex;gap:6px}
+.activity-schedule-actions button{flex:1;min-height:32px;font-size:11px;padding:5px 8px}
+.activity-schedule-actions .danger{color:#b84142;background:#fff4f4;border-color:#f5dada}
+.activity-detail-badge{background:#294f3c}
+.activity-detail-body{padding:10px 0}
+.activity-title-form{padding:0 11px 12px}
+.activity-title-form label{display:flex;flex-direction:column;gap:5px;font-size:11px;color:#556558}
+.activity-title-input-row{display:flex;gap:6px}
+.activity-title-input-row input{flex:1}
+
+/* Preview Itinerary Modal & Print */
+.itinerary-preview-dialog{width:min(640px,calc(100vw - 30px));background:#fffdf9}
+.itinerary-preview-head{background:#fffdf9}
+.itinerary-preview-title{text-transform:uppercase;letter-spacing:.4px;color:#294f3c}
+.itinerary-preview-actions{display:flex;align-items:center;gap:8px}
+.itinerary-preview-body{padding:20px 24px 26px;display:flex;flex-direction:column;gap:18px;max-height:72dvh;overflow:auto}
+.itinerary-preview-day-head{display:flex;align-items:baseline;justify-content:space-between;border-bottom:1px solid #e3e8dc;padding-bottom:6px;margin-bottom:10px}
+.itinerary-preview-day-head h3{font-size:13px;font-weight:700;letter-spacing:.8px;color:#294f3c}
+.itinerary-preview-day-head span{font-size:11px;color:#6c7b6f}
+.itinerary-preview-timeline{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.itinerary-preview-timeline li{display:grid;grid-template-columns:56px 1fr auto;align-items:baseline;gap:10px;font-size:13px;padding:3px 0}
+.preview-time{font-weight:600;color:#294f3c;font-variant-numeric:tabular-nums}
+.preview-name{color:#10243c}
+.preview-duration{font-size:11px;color:#738176}
+@media print{
+  body *{visibility:hidden}
+  .itinerary-preview-dialog,.itinerary-preview-dialog *{visibility:visible}
+  .itinerary-preview-dialog{position:fixed;inset:0;width:100%;max-height:none;border:0;box-shadow:none}
+  .itinerary-preview-actions{display:none}
+  .itinerary-preview-body{max-height:none;overflow:visible}
+}

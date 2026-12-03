@@ -51,6 +51,7 @@ describe('offline capture storage', () => {
 
     await removeQueuedCapture('offline-earlier');
     expect((await listQueuedCaptures()).map(item => item.id)).toEqual(['offline-later']);
+    await removeQueuedCapture('offline-later');
   });
 
   it('persists failure details and schedules bounded exponential retries without dropping the capture', async () => {

@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
 import { PHOTO_PATH } from '../shared/photos.mjs';
 import { validVideos, VIDEO_CHUNK_BYTES } from '../shared/videos.mjs';
+import { ACTIVITY_TYPES } from '../shared/itinerary.mjs';
 
 export function validate(state) {
   const fail = (message) => { throw Object.assign(new Error(message), { status: 400 }); };
@@ -14,7 +15,7 @@ export function validate(state) {
   if (!state || !Number.isInteger(state.revision) || !Array.isArray(state.locations) || !Array.isArray(state.tours)) fail('Dữ liệu workspace không hợp lệ.');
   if ([...state.locations,...state.tours].some(v => !v || typeof v !== 'object')) fail('Bản ghi không hợp lệ.');
   if (!unique(state.locations.map(l => l.id)) || !unique(state.tours.map(t => t.id))) fail('ID trùng lặp.');
-  const allChildIds = { photos: [], videos: [], checklist: [], history: [], stops: [] };
+  const allChildIds = { photos: [], videos: [], checklist: [], history: [], stops: [], days: [], activities: [] };
   for (const l of state.locations) {
     if (!validVideos(l.videos)) fail('Video phải là clip đã tải lên, tối đa 15 giây và 4 clip/spot.');
     for (const v of l.videos || []) allChildIds.videos.push(v.id);
@@ -51,6 +52,33 @@ export function validate(state) {
       if (s.ai_suggested && !s.approved_by_human) fail('Điểm AI đề xuất cần được xác nhận.');
       allChildIds.stops.push(s.id);
     });
+    const days = t.days ?? [];
+    if (!Array.isArray(days) || days.some(d => !d || typeof d !== 'object')) fail('Ngày lịch trình không hợp lệ.');
+    const dayIds = new Set();
+    days.forEach((d, i) => {
+      if (!id(d.id) || d.tour_id !== t.id || d.day_order !== i + 1 || !string(d.title) || !d.title.trim()) fail('Ngày lịch trình không hợp lệ.');
+      dayIds.add(d.id);
+      allChildIds.days.push(d.id);
+    });
+    const activities = t.activities ?? [];
+    if (!Array.isArray(activities) || activities.some(a => !a || typeof a !== 'object')) fail('Hoạt động lịch trình không hợp lệ.');
+    const seqByDay = new Map();
+    for (const a of activities) {
+      if (!id(a.id) || !dayIds.has(a.tour_day_id) || !ACTIVITY_TYPES.includes(a.activity_type) || !string(a.title) || !a.title.trim()) fail('Hoạt động lịch trình không hợp lệ.');
+      if (a.location_id !== undefined && !id(a.location_id)) fail('Liên kết địa điểm trong lịch trình không hợp lệ.');
+      if (a.tour_stop_id !== undefined && !id(a.tour_stop_id)) fail('Liên kết điểm dừng trong lịch trình không hợp lệ.');
+      if (!string(a.start_time) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(a.start_time)) fail('Giờ bắt đầu không hợp lệ.');
+      if (!Number.isInteger(a.duration_minutes) || a.duration_minutes < 0 || !Number.isInteger(a.sequence) || a.sequence < 1) fail('Thời lượng hoặc thứ tự hoạt động không hợp lệ.');
+      if (a.notes !== undefined && !string(a.notes)) fail('Ghi chú hoạt động không hợp lệ.');
+      const list = seqByDay.get(a.tour_day_id) || [];
+      list.push(a.sequence);
+      seqByDay.set(a.tour_day_id, list);
+      allChildIds.activities.push(a.id);
+    }
+    for (const seqs of seqByDay.values()) {
+      const sorted = [...seqs].sort((x, y) => x - y);
+      if (sorted.some((v, idx) => v !== idx + 1)) fail('Thứ tự hoạt động trong ngày không liên tục.');
+    }
   }
   for (const ids of Object.values(allChildIds)) if (!unique(ids)) fail('ID chi tiết trùng lặp.');
 }
@@ -70,7 +98,13 @@ export function openStore(filename) {
       l.history = db.prepare('SELECT id,at,action FROM location_history WHERE location_id=? ORDER BY at DESC,id').all(l.id);
       return l;
     });
-    const tours = db.prepare('SELECT * FROM tours ORDER BY created_at,id').all().map(t => ({ ...t, target_date: t.target_date ?? undefined, assigned_crew: JSON.parse(t.assigned_crew), stops: db.prepare('SELECT * FROM tour_stops WHERE tour_id=? ORDER BY stop_order').all(t.id).map(s => ({...s, notes:s.notes ?? undefined, target_arrival_time:s.target_arrival_time ?? undefined, ai_suggested:!!s.ai_suggested, approved_by_human:!!s.approved_by_human})) }));
+    const tours = db.prepare('SELECT * FROM tours ORDER BY created_at,id').all().map(t => {
+      const days = db.prepare('SELECT id,tour_id,day_order,title FROM tour_days WHERE tour_id=? ORDER BY day_order').all(t.id);
+      const activities = days.length
+        ? db.prepare(`SELECT a.id,a.tour_day_id,a.activity_type,a.title,a.location_id,a.tour_stop_id,a.start_time,a.duration_minutes,a.sequence,a.notes FROM itinerary_activities a JOIN tour_days d ON d.id=a.tour_day_id WHERE d.tour_id=? ORDER BY d.day_order,a.sequence`).all(t.id).map(a => ({ ...a, location_id: a.location_id ?? undefined, tour_stop_id: a.tour_stop_id ?? undefined, notes: a.notes ?? undefined }))
+        : [];
+      return { ...t, target_date: t.target_date ?? undefined, assigned_crew: JSON.parse(t.assigned_crew), stops: db.prepare('SELECT * FROM tour_stops WHERE tour_id=? ORDER BY stop_order').all(t.id).map(s => ({...s, notes:s.notes ?? undefined, target_arrival_time:s.target_arrival_time ?? undefined, ai_suggested:!!s.ai_suggested, approved_by_human:!!s.approved_by_human})), days, activities };
+    });
     return { revision: db.prepare('SELECT revision FROM workspace_meta').get().revision, locations, tours };
   }
   const upsert = (table, row) => {
@@ -85,7 +119,7 @@ export function openStore(filename) {
       if (state.revision !== previous.revision) throw Object.assign(new Error('Dữ liệu đã thay đổi ở cửa sổ khác. Tải lại trước khi lưu.'), {status:409});
       state = { ...state, locations: state.locations.map(l => l.videos === undefined ? { ...l, videos: previous.locations.find(old => old.id === l.id)?.videos || [] } : l) };
       validate(state);
-      db.exec('DELETE FROM tour_stops; DELETE FROM location_videos; DELETE FROM location_photos; DELETE FROM location_checklist; DELETE FROM location_history;');
+      db.exec('DELETE FROM itinerary_activities; DELETE FROM tour_days; DELETE FROM tour_stops; DELETE FROM location_videos; DELETE FROM location_photos; DELETE FROM location_checklist; DELETE FROM location_history;');
       const retainedTours = new Set(state.tours.map(t => t.id));
       for (const tour of previous.tours) if (!retainedTours.has(tour.id)) db.prepare('DELETE FROM tours WHERE id=?').run(tour.id);
       const retainedLocations = new Set(state.locations.map(l => l.id));
@@ -109,6 +143,23 @@ export function openStore(filename) {
           const stop = {};
           for (const k of ['id','tour_id','location_id','stop_order','target_arrival_time','planned_duration_minutes','focus_scenes','notes','status']) stop[k] = s[k];
           stop.ai_suggested = Number(!!s.ai_suggested); stop.approved_by_human = Number(!!s.approved_by_human); upsert('tour_stops',stop);
+        }
+        for (const d of t.days || []) {
+          upsert('tour_days', { id: d.id, tour_id: t.id, day_order: d.day_order, title: d.title });
+        }
+        for (const a of t.activities || []) {
+          upsert('itinerary_activities', {
+            id: a.id,
+            tour_day_id: a.tour_day_id,
+            activity_type: a.activity_type,
+            title: a.title,
+            location_id: a.location_id ?? null,
+            tour_stop_id: a.tour_stop_id ?? null,
+            start_time: a.start_time,
+            duration_minutes: a.duration_minutes,
+            sequence: a.sequence,
+            notes: a.notes ?? null,
+          });
         }
       }
       db.exec('UPDATE workspace_meta SET revision=revision+1; COMMIT');

@@ -7,6 +7,7 @@
 
 import { PHOTO_PATH } from '../../shared/photos.mjs';
 import { VIDEO_SCHEMAS, validVideos } from '../../shared/videos.mjs';
+import { ACTIVITY_TYPES, ITINERARY_SCHEMAS } from '../../shared/itinerary.mjs';
 import type { D1Database, D1PreparedStatement } from '../d1-types';
 
 interface Env {
@@ -49,7 +50,7 @@ function validate(state: unknown): void {
       !unique((s.tours as Record<string, unknown>[]).map(t => t.id)))
     fail('ID trùng lặp.');
 
-  const allChildIds: Record<string, string[]> = { photos: [], videos: [], checklist: [], history: [], stops: [] };
+  const allChildIds: Record<string, string[]> = { photos: [], videos: [], checklist: [], history: [], stops: [], days: [], activities: [] };
   for (const l of s.locations as Record<string, unknown>[]) {
     if (!validVideos(l.videos)) fail('Video phải là clip đã tải lên, tối đa 15 giây và 4 clip/spot.');
     for (const v of (l.videos ?? []) as { id: string }[]) allChildIds.videos.push(v.id);
@@ -105,6 +106,33 @@ function validate(state: unknown): void {
       if (s.ai_suggested && !s.approved_by_human) fail('Điểm AI đề xuất cần được xác nhận.');
       allChildIds.stops.push(s.id as string);
     });
+    const days = (t.days ?? []) as Record<string, unknown>[];
+    if (!Array.isArray(t.days ?? []) || days.some(d => !d || typeof d !== 'object')) fail('Ngày lịch trình không hợp lệ.');
+    const dayIds = new Set<string>();
+    days.forEach((d, i) => {
+      if (!id(d.id) || d.tour_id !== t.id || d.day_order !== i + 1 || !string(d.title) || !(d.title as string).trim()) fail('Ngày lịch trình không hợp lệ.');
+      dayIds.add(d.id as string);
+      allChildIds.days.push(d.id as string);
+    });
+    const activities = (t.activities ?? []) as Record<string, unknown>[];
+    if (!Array.isArray(t.activities ?? []) || activities.some(a => !a || typeof a !== 'object')) fail('Hoạt động lịch trình không hợp lệ.');
+    const seqByDay = new Map<string, number[]>();
+    for (const a of activities) {
+      if (!id(a.id) || !dayIds.has(a.tour_day_id as string) || !ACTIVITY_TYPES.includes(a.activity_type as (typeof ACTIVITY_TYPES)[number]) || !string(a.title) || !(a.title as string).trim()) fail('Hoạt động lịch trình không hợp lệ.');
+      if (a.location_id !== undefined && !id(a.location_id)) fail('Liên kết địa điểm trong lịch trình không hợp lệ.');
+      if (a.tour_stop_id !== undefined && !id(a.tour_stop_id)) fail('Liên kết điểm dừng trong lịch trình không hợp lệ.');
+      if (!string(a.start_time) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(a.start_time as string)) fail('Giờ bắt đầu không hợp lệ.');
+      if (!Number.isInteger(a.duration_minutes) || (a.duration_minutes as number) < 0 || !Number.isInteger(a.sequence) || (a.sequence as number) < 1) fail('Thời lượng hoặc thứ tự hoạt động không hợp lệ.');
+      if (a.notes !== undefined && !string(a.notes)) fail('Ghi chú hoạt động không hợp lệ.');
+      const list = seqByDay.get(a.tour_day_id as string) || [];
+      list.push(a.sequence as number);
+      seqByDay.set(a.tour_day_id as string, list);
+      allChildIds.activities.push(a.id as string);
+    }
+    for (const seqs of seqByDay.values()) {
+      const sorted = [...seqs].sort((x, y) => x - y);
+      if (sorted.some((v, idx) => v !== idx + 1)) fail('Thứ tự hoạt động trong ngày không liên tục.');
+    }
   }
   for (const ids of Object.values(allChildIds))
     if (!unique(ids)) fail('ID chi tiết trùng lặp.');
@@ -156,6 +184,14 @@ async function readWorkspace(db: D1Database) {
     const stops = await db.prepare(
       'SELECT * FROM tour_stops WHERE tour_id=? ORDER BY stop_order'
     ).bind(t.id).all<Record<string, unknown>>();
+    const days = await db.prepare(
+      'SELECT id,tour_id,day_order,title FROM tour_days WHERE tour_id=? ORDER BY day_order'
+    ).bind(t.id).all<Record<string, unknown>>();
+    const activities = (days.results?.length ?? 0) > 0
+      ? await db.prepare(
+          'SELECT a.id,a.tour_day_id,a.activity_type,a.title,a.location_id,a.tour_stop_id,a.start_time,a.duration_minutes,a.sequence,a.notes FROM itinerary_activities a JOIN tour_days d ON d.id=a.tour_day_id WHERE d.tour_id=? ORDER BY d.day_order,a.sequence'
+        ).bind(t.id).all<Record<string, unknown>>()
+      : { results: [] };
     return {
       ...t,
       target_date: t.target_date ?? undefined,
@@ -166,6 +202,13 @@ async function readWorkspace(db: D1Database) {
         target_arrival_time: s.target_arrival_time ?? undefined,
         ai_suggested: Boolean(s.ai_suggested),
         approved_by_human: Boolean(s.approved_by_human),
+      })),
+      days: days.results ?? [],
+      activities: (activities.results ?? []).map(a => ({
+        ...a,
+        location_id: a.location_id ?? undefined,
+        tour_stop_id: a.tour_stop_id ?? undefined,
+        notes: a.notes ?? undefined,
       })),
     };
   }));
@@ -189,6 +232,8 @@ async function writeWorkspace(db: D1Database, state: Record<string, unknown>) {
   const nextTourIds = new Set((state.tours as Record<string, unknown>[]).map(t => t.id));
   // Build batched statements
   const stmts: D1PreparedStatement[] = [];
+  stmts.push(db.prepare('DELETE FROM itinerary_activities'));
+  stmts.push(db.prepare('DELETE FROM tour_days'));
   stmts.push(db.prepare('DELETE FROM tour_stops'));
   for (const id of prevTourIds) if (!nextTourIds.has(id)) stmts.push(db.prepare('DELETE FROM tours WHERE id=?').bind(id));
   stmts.push(db.prepare('DELETE FROM location_photos'));
@@ -247,6 +292,20 @@ async function writeWorkspace(db: D1Database, state: Record<string, unknown>) {
         (s.notes ?? null), s.status, Number(!!s.ai_suggested), Number(!!s.approved_by_human)
       ));
     }
+    for (const d of (t.days ?? []) as Record<string, unknown>[]) {
+      stmts.push(db.prepare('INSERT INTO tour_days (id,tour_id,day_order,title) VALUES (?,?,?,?)').bind(
+        d.id, t.id, d.day_order, d.title
+      ));
+    }
+    for (const a of (t.activities ?? []) as Record<string, unknown>[]) {
+      stmts.push(db.prepare(`INSERT INTO itinerary_activities
+        (id,tour_day_id,activity_type,title,location_id,tour_stop_id,start_time,duration_minutes,sequence,notes)
+        VALUES (?,?,?,?,?,?,?,?,?,?)`).bind(
+        a.id, a.tour_day_id, a.activity_type, a.title,
+        (a.location_id ?? null), (a.tour_stop_id ?? null),
+        a.start_time, a.duration_minutes, a.sequence, (a.notes ?? null)
+      ));
+    }
   }
 
   stmts.push(db.prepare('UPDATE workspace_meta SET revision=revision+1'));
@@ -263,7 +322,7 @@ export const onRequest = async (context: { request: Request; env: Env }): Promis
   const db = env.location_scout_db;
 
   try {
-    for (const sql of VIDEO_SCHEMAS) await db.prepare(sql).run();
+    for (const sql of [...VIDEO_SCHEMAS, ...ITINERARY_SCHEMAS]) await db.prepare(sql).run();
     if (request.method === 'GET') {
       return json(200, await readWorkspace(db));
     }

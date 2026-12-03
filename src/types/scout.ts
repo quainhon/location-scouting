@@ -64,6 +64,28 @@ export interface TourStop {
   approved_by_human?: boolean;
 }
 
+export type ActivityType = 'location' | 'travel' | 'meal' | 'experience' | 'break' | 'stay';
+
+export interface TourDay {
+  id: string;
+  tour_id: string;
+  day_order: number; // 1-indexed order within tour
+  title: string;
+}
+
+export interface ItineraryActivity {
+  id: string;
+  tour_day_id: string;
+  activity_type: ActivityType;
+  title: string;
+  location_id?: string;
+  tour_stop_id?: string;
+  start_time: string; // "HH:MM"
+  duration_minutes: number;
+  sequence: number; // 1-indexed order within tour_day_id
+  notes?: string;
+}
+
 export interface Tour {
   id: string;
   code: string; // e.g. "QN-TOUR-2026-W41"
@@ -74,6 +96,8 @@ export interface Tour {
   target_date?: string;
   assigned_crew: string[];
   stops: TourStop[];
+  days?: TourDay[];
+  activities?: ItineraryActivity[];
   created_at: string;
   updated_at: string;
 }
