@@ -9,7 +9,7 @@ import { fetchDrivingRoute, routeKey, type DrivingRoute } from '../utils/routing
 const QUAI_NHON_CENTER: [number, number] = [14.48, 109.035];
 const QUAI_NHON_DESKTOP_ZOOM = 13;
 const QUAI_NHON_MOBILE_ZOOM = 12;
-export function ScoutMap({ locations, stops, selectedId, onSelect, onCreateDraft, draftPoint, fitSignal, pickSignal = 0, showThumbnails = false, focusSelected = true, compactControls = false, pendingIds }: { locations: ScoutLocation[]; stops: HydratedTourStop[]; selectedId: string; onSelect: (id: string) => void; onCreateDraft: (point: GeoPoint) => void; draftPoint: GeoPoint | null; fitSignal: number; pickSignal?: number; showThumbnails?: boolean; focusSelected?: boolean; compactControls?: boolean; pendingIds?: ReadonlySet<string> }) {
+export function ScoutMap({ locations, stops, selectedId, onSelect, onCreateDraft, draftPoint, fitSignal, pickSignal = 0, showThumbnails = false, focusSelected = true, compactControls = false, pendingIds, showRoute = true }: { locations: ScoutLocation[]; stops: HydratedTourStop[]; selectedId: string; onSelect: (id: string) => void; onCreateDraft: (point: GeoPoint) => void; draftPoint: GeoPoint | null; fitSignal: number; pickSignal?: number; showThumbnails?: boolean; focusSelected?: boolean; compactControls?: boolean; pendingIds?: ReadonlySet<string>; showRoute?: boolean }) {
   const root = useRef<HTMLDivElement>(null); const map = useRef<L.Map | null>(null);
   const [layer, setLayer] = useState<'satellite' | 'map'>('map');
   const mobileFallbackAttempted = useRef(false);
@@ -124,9 +124,9 @@ export function ScoutMap({ locations, stops, selectedId, onSelect, onCreateDraft
   useEffect(() => {
     if (!map.current) return;
     const group = L.layerGroup().addTo(map.current);
-    if (activeRoute) L.polyline(activeRoute.points, { color: '#247c99', weight: 5, opacity: .95, interactive: false }).addTo(group);
+    if (showRoute && activeRoute) L.polyline(activeRoute.points, { color: '#247c99', weight: 5, opacity: .95, interactive: false }).addTo(group);
     return () => { group.remove(); };
-  }, [activeRoute]);
+  }, [activeRoute, showRoute]);
   useEffect(() => {
     if (!map.current) return;
     const group = L.layerGroup().addTo(map.current);
