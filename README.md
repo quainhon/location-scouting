@@ -38,7 +38,7 @@ Mở http://127.0.0.1:3001. Chỉ bind localhost; chưa phải dịch vụ nhi�
 
 ## Database và hợp đồng tích hợp
 
-**Schema chuẩn duy nhất: `database/schema.sql`.** Server thực thi chính file này khi khởi động. Các bảng: `scout_locations`, `tours`, `tour_stops`, `location_photos`, `location_checklist`, `location_history`, `workspace_meta`.
+SQLite cục bộ chạy `database/schema.sql` cho địa điểm và tour, sau đó chạy `database/contacts.sql` cho danh bạ. Xem [Danh bạ và API chỉ đọc](docs/DIRECTORY.md) để cấu hình D1 và tích hợp QNCC.
 
 Server local mặc định dùng `data/scout.sqlite`, không được commit. Có thể đặt `SCOUT_DB` thành đường dẫn tuyệt đối khác; không mở cùng một file SQLite đồng thời trên nhiều máy qua thư mục đồng bộ. Khi chạy server local, phải sao lưu SQLite cùng ảnh/video trong file. Xem [Database location and backups](docs/BACKUPS.md) để phân biệt SQLite local với cấu hình Pages/D1 và cách thiết lập bản sao hằng ngày.
 
@@ -53,7 +53,7 @@ Server local mặc định dùng `data/scout.sqlite`, không được commit. C�
 
 ## Phạm vi hoạt động
 
-Tải ảnh lên, xem bản đồ và tính tuyến cần Internet; Quick Capture có thể lưu điểm cùng ảnh/video trên điện thoại trước rồi đồng bộ sau. Tuyến ô tô lấy từ OSRM/FOSSGIS theo đúng thứ tự điểm, có quãng đường và thời gian di chuyển ước tính (không tính thời gian dừng). Khi không có tuyến, giao diện báo lỗi; không thay bằng đường thẳng giả. Tọa độ các điểm chỉ được gửi đến dịch vụ routing khi route có ít nhất hai điểm và đường tuyến đang bật. Google Drive hoạt động bằng liên kết thư mục, chưa tích hợp OAuth. Chưa có đăng nhập, chia sẻ đa người dùng hoặc đồng bộ QNCC; file schema dành cho bước tích hợp này.
+Tải ảnh lên, xem bản đồ và tính tuyến cần Internet; Quick Capture có thể lưu điểm cùng ảnh/video trên điện thoại trước rồi đồng bộ sau. Tuyến ô tô lấy từ OSRM/FOSSGIS theo đúng thứ tự điểm, có quãng đường và thời gian di chuyển ước tính (không tính thời gian dừng). Khi không có tuyến, giao diện báo lỗi; không thay bằng đường thẳng giả. Tọa độ các điểm chỉ được gửi đến dịch vụ routing khi route có ít nhất hai điểm và đường tuyến đang bật. Google Drive hoạt động bằng liên kết thư mục, chưa tích hợp OAuth. Cloudflare Access bảo vệ bản trực tuyến. Bản localhost dùng dữ liệu riêng. QNCC có thể đọc danh bạ qua API của LC khi người dùng đã đăng nhập LC.
 
 ## Kiểm thử
 

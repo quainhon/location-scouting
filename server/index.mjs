@@ -3,6 +3,7 @@ import { mkdirSync, existsSync, createReadStream } from 'node:fs';
 import { resolve, extname, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openStore } from './store.mjs';
+import { directoryResponse } from '../shared/directory.mjs';
 import { Readable } from 'node:stream';
 import { photoResponse } from '../shared/photos.mjs';
 import { videoResponse } from '../shared/videos.mjs';
@@ -19,6 +20,17 @@ const server = createServer(async (req,res) => {
     if (path.startsWith('/api/')) {
       if (!['127.0.0.1','localhost','[::1]'].includes((req.headers.host || '').split(':')[0])) return json(403,{error:'Local access only.'});
       if (req.headers.origin && !['127.0.0.1','localhost'].includes(new URL(req.headers.origin).hostname)) return json(403,{error:'Origin not allowed.'});
+      if (/^\/api\/(contacts|locations|directory)(\/|$)/.test(path)) {
+        const origin = req.headers.origin || 'http://' + req.headers.host;
+        const request = new Request(origin + req.url, {
+          method:req.method, headers:req.headers,
+          ...(!['GET','HEAD'].includes(req.method) ? { body:Readable.toWeb(req), duplex:'half' } : {}),
+        });
+        const result = await directoryResponse(request, store.directory);
+        res.writeHead(result.status, Object.fromEntries(result.headers));
+        res.end(await result.text());
+        return;
+      }
       if (path.startsWith('/api/videos/')) {
         const request = new Request('http://' + req.headers.host + path, { method:req.method, headers:req.headers, ...(!['GET','HEAD'].includes(req.method) ? { body:Readable.toWeb(req), duplex:'half' } : {}) });
         const result = await videoResponse(request, path.slice('/api/videos/'.length), store.videos);

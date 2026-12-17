@@ -87,6 +87,7 @@ export function openStore(filename) {
   const db = new DatabaseSync(filename);
   db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
   db.exec(readFileSync(new URL('../database/schema.sql', import.meta.url), 'utf8'));
+  db.exec(readFileSync(new URL('../database/contacts.sql', import.meta.url), 'utf8'));
   function read() {
     const locations = db.prepare('SELECT * FROM scout_locations ORDER BY created_at, id').all().map(row => {
       const { latitude, longitude, ...l } = row;
@@ -187,5 +188,27 @@ export function openStore(filename) {
       } catch (e) { db.exec('ROLLBACK'); throw e; }
     },
   };
-  return { read, write, photos, videos, close: () => db.close() };
+  const directory = {
+    prepare(sql) {
+      const statement = db.prepare(sql);
+      const bind = (...args) => ({
+        bind,
+        first: () => statement.get(...args),
+        all: () => ({ results: statement.all(...args) }),
+      });
+      return bind();
+    },
+    batch(statements) {
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        const results = statements.map(statement => statement.all());
+        db.exec('COMMIT');
+        return results;
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
+    },
+  };
+  return { read, write, photos, videos, directory, close: () => db.close() };
 }
